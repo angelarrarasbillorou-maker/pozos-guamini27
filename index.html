@@ -1,0 +1,735 @@
+<!doctype html>
+<html lang="es-AR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Pozos de Guaminí</title>
+<meta name="description" content="Mapa de los pozos en las calles de Guaminí, con fotos y ubicación.">
+<meta property="og:title" content="Pozos de Guaminí">
+<meta property="og:description" content="Mirá dónde están los pozos y reportá los que encuentres.">
+<meta name="theme-color" content="#262b31">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Cpath d='M20 2L38 20L20 38L2 20Z' fill='%23ff7a1a' stroke='%23262b31' stroke-width='3'/%3E%3Cellipse cx='20' cy='21' rx='9' ry='6' fill='%23262b31'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800;900&display=swap">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+  :root {
+    color-scheme: light;
+    --asfalto: #262b31;
+    --gris: #58626d;
+    --borde: #cfd5db;
+    --cemento: #eef1f3;
+    --blanco: #fff;
+    --obra: #ff7a1a;
+    --linea: #ffce1f;
+    --peligro: #b3261e;
+    --listo: #1f7a52;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    display: flex; flex-direction: column;
+    height: 100vh; height: 100dvh;
+    font: 400 16px/1.45 Overpass, system-ui, sans-serif;
+    color: var(--asfalto); background: var(--cemento);
+  }
+  button, input, textarea { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  button:disabled { cursor: default; opacity: .6; }
+  :focus-visible { outline: 3px solid #1463d8; outline-offset: 2px; }
+
+  /* Cabecera: asfalto con la línea amarilla pintada */
+  .cabecera {
+    background: var(--asfalto); color: var(--blanco);
+    padding: max(12px, env(safe-area-inset-top)) 16px 8px;
+  }
+  .cabecera-fila { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  h1 { margin: 0; font-size: 1.6rem; font-weight: 900; line-height: 1.1; }
+  .contador {
+    display: flex; align-items: center; gap: 8px; flex: none;
+    background: var(--linea); color: var(--asfalto);
+    border: 2px solid var(--asfalto); outline: 3px solid var(--linea);
+    border-radius: 4px; padding: 3px 10px; margin-right: 3px;
+  }
+  .contador strong { font-size: 1.7rem; font-weight: 900; line-height: 1; }
+  .contador span { font-size: .75rem; font-weight: 800; line-height: 1.05; width: 4.6em; }
+  .carril {
+    height: 4px; margin: 11px -16px 0;
+    background: repeating-linear-gradient(90deg, var(--linea) 0 26px, transparent 26px 44px);
+  }
+
+  .aviso {
+    background: #fff4c2; border-bottom: 1px solid #e5c64a;
+    padding: 8px 16px; font-size: .9rem; font-weight: 600;
+  }
+  .aviso button { background: none; border: 0; padding: 0 0 0 8px; text-decoration: underline; font-weight: 800; }
+
+  .controles {
+    display: flex; flex-wrap: wrap; gap: 8px; justify-content: space-between;
+    padding: 8px 12px; background: var(--blanco); border-bottom: 1px solid var(--borde);
+  }
+  .grupo { display: flex; gap: 2px; background: var(--cemento); border-radius: 8px; padding: 3px; }
+  .grupo button {
+    border: 0; background: transparent; border-radius: 6px;
+    padding: 5px 8px; font-size: .85rem; font-weight: 600; min-height: 34px;
+  }
+  .grupo button[aria-pressed="true"] { background: var(--asfalto); color: var(--blanco); }
+
+  main { flex: 1; min-height: 0; position: relative; }
+  #mapa, #lista { position: absolute; inset: 0; }
+  #mapa { background: #dfe4e2; z-index: 0; }
+  #lista { overflow-y: auto; background: var(--blanco); }
+  body[data-vista="mapa"] #lista { visibility: hidden; }
+  body[data-vista="lista"] #mapa { visibility: hidden; }
+
+  .marca { background: none; border: 0; }
+  .marca svg { display: block; filter: drop-shadow(0 2px 2px rgba(0,0,0,.35)); }
+
+  .item {
+    display: grid; grid-template-columns: 76px 1fr 34px; gap: 12px; align-items: center;
+    width: 100%; text-align: left; background: none; border: 0;
+    border-bottom: 1px solid var(--borde); padding: 10px 12px;
+  }
+  .item img { width: 76px; height: 76px; object-fit: cover; border-radius: 6px; background: var(--cemento); }
+  .item b { display: block; font-weight: 800; line-height: 1.2; overflow-wrap: anywhere; }
+  .item small { color: var(--gris); font-size: .85rem; }
+  .vacio { padding: 40px 24px; text-align: center; color: var(--gris); max-width: 34ch; margin: auto; }
+
+  .pie {
+    background: var(--blanco); border-top: 1px solid var(--borde);
+    padding: 10px 12px max(10px, env(safe-area-inset-bottom));
+  }
+  .principal {
+    display: flex; align-items: center; justify-content: center; gap: 10px;
+    width: 100%; max-width: 520px; margin: 0 auto; min-height: 52px;
+    background: var(--obra); border: 2px solid var(--asfalto); border-radius: 8px;
+    font-size: 1.15rem; font-weight: 900;
+  }
+
+  dialog {
+    border: 0; padding: 0; border-radius: 12px; color: var(--asfalto);
+    width: min(540px, 100%); max-height: min(92dvh, 900px);
+  }
+  dialog::backdrop { background: rgba(20, 24, 28, .65); }
+  .hoja-cab {
+    position: sticky; top: 0; z-index: 1000;
+    display: flex; justify-content: space-between; align-items: center; gap: 12px;
+    background: var(--asfalto); color: var(--blanco); padding: 10px 16px;
+  }
+  .hoja-cab h2 { margin: 0; font-size: 1.2rem; font-weight: 900; overflow-wrap: anywhere; }
+  .hoja-cab button {
+    flex: none; background: transparent; color: var(--blanco); border: 1px solid #8b949e;
+    border-radius: 6px; padding: 6px 12px;
+  }
+  .hoja-cuerpo { padding: 16px; display: grid; gap: 18px; grid-template-columns: minmax(0, 1fr); }
+  fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+  legend, .etiqueta { font-weight: 800; padding: 0; margin-bottom: 6px; display: block; }
+  .ayuda { margin: 6px 0 0; font-size: .85rem; color: var(--gris); }
+
+  .fotos { display: flex; gap: 8px; }
+  .boton {
+    display: inline-flex; align-items: center; justify-content: center; text-align: center;
+    flex: 1; min-height: 46px; padding: 8px 12px;
+    background: var(--blanco); border: 2px solid var(--asfalto); border-radius: 8px;
+    font-weight: 800; text-decoration: none; color: var(--asfalto);
+  }
+  .fotos input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+  .fotos input:focus-visible + label { outline: 3px solid #1463d8; outline-offset: 2px; }
+  .fotos label { cursor: pointer; }
+  #previa { display: block; width: 100%; max-height: 240px; object-fit: contain; background: var(--asfalto); border-radius: 8px; margin-bottom: 8px; }
+
+  .selector { position: relative; height: 240px; border-radius: 8px; overflow: hidden; border: 1px solid var(--borde); margin-bottom: 8px; }
+  #mapaSelector { position: absolute; inset: 0; background: #dfe4e2; z-index: 0; }
+  .mira { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -38px); pointer-events: none; z-index: 500; }
+  .mira svg { display: block; filter: drop-shadow(0 3px 3px rgba(0,0,0,.4)); }
+  .cerca { margin: 8px 0 0; padding: 8px 10px; background: #fff4c2; border-radius: 6px; font-size: .9rem; font-weight: 600; }
+
+  .tamanos { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .tamanos label { display: block; position: relative; cursor: pointer; }
+  .tamanos input { position: absolute; opacity: 0; }
+  .tamanos span.caja {
+    display: flex; flex-direction: column; align-items: center; gap: 4px; height: 100%;
+    border: 2px solid var(--borde); border-radius: 8px; padding: 10px 4px; text-align: center;
+  }
+  .tamanos b { font-weight: 800; }
+  .tamanos small { font-size: .75rem; line-height: 1.2; color: var(--gris); }
+  .tamanos input:checked + .caja { border-color: var(--asfalto); background: #fff0e4; box-shadow: inset 0 0 0 1px var(--asfalto); }
+  .tamanos input:focus-visible + .caja { outline: 3px solid #1463d8; outline-offset: 2px; }
+
+  input[type="text"], textarea {
+    width: 100%; padding: 10px 12px; border: 2px solid var(--borde); border-radius: 8px; background: var(--blanco);
+  }
+  textarea { resize: vertical; min-height: 70px; }
+  .error { margin: 0; color: var(--peligro); font-weight: 800; }
+
+  #detFoto { display: block; width: 100%; max-height: 55dvh; object-fit: contain; background: var(--asfalto); }
+  .ficha { display: flex; gap: 10px; align-items: center; font-weight: 800; }
+  .acciones { display: flex; flex-wrap: wrap; gap: 8px; }
+  .acciones .boton { flex: 1 1 140px; }
+  .acciones .peligro { color: var(--peligro); border-color: var(--peligro); }
+  #detComentario { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+  .globo {
+    position: fixed; left: 50%; bottom: 90px; transform: translateX(-50%);
+    width: max-content; max-width: calc(100% - 32px);
+    background: var(--asfalto); color: var(--blanco); border: 2px solid var(--linea);
+    border-radius: 8px; padding: 10px 16px; font-weight: 600; z-index: 2000; margin: 0;
+  }
+
+  @media (max-width: 560px) {
+    dialog { width: 100%; max-width: 100%; height: 100dvh; max-height: 100dvh; margin: 0; border-radius: 0; }
+  }
+  @media (min-width: 860px) {
+    main { display: grid; grid-template-columns: minmax(0, 1fr) 390px; grid-template-rows: minmax(0, 1fr); }
+    #mapa, #lista { position: relative; inset: auto; min-height: 0; }
+    #lista { border-left: 1px solid var(--borde); }
+    body[data-vista] #mapa, body[data-vista] #lista { visibility: visible; }
+    #vistas { display: none; }
+  }
+</style>
+</head>
+<body data-vista="mapa">
+
+<header class="cabecera">
+  <div class="cabecera-fila">
+    <h1>Pozos de Guaminí</h1>
+    <div class="contador" aria-live="polite"><strong id="cantidad">0</strong><span id="cantidadTexto">sin arreglar</span></div>
+  </div>
+  <div class="carril"></div>
+</header>
+
+<div class="aviso" id="aviso" hidden><span id="avisoTexto"></span><button type="button" id="reintentar" hidden>Reintentar</button></div>
+
+<nav class="controles">
+  <div class="grupo" id="vistas" aria-label="Cómo verlos">
+    <button type="button" data-vista="mapa" aria-pressed="true">Mapa</button>
+    <button type="button" data-vista="lista" aria-pressed="false">Lista</button>
+  </div>
+  <div class="grupo" id="filtros" aria-label="Cuáles mostrar">
+    <button type="button" data-filtro="pendiente" aria-pressed="true">Sin arreglar</button>
+    <button type="button" data-filtro="arreglado" aria-pressed="false">Arreglados</button>
+    <button type="button" data-filtro="todos" aria-pressed="false">Todos</button>
+  </div>
+</nav>
+
+<main>
+  <div id="mapa"></div>
+  <section id="lista" aria-label="Lista de pozos"></section>
+</main>
+
+<footer class="pie">
+  <button type="button" class="principal" id="abrirReporte">Reportar un pozo</button>
+</footer>
+
+<dialog id="dlgReporte" aria-labelledby="tituloReporte">
+  <div class="hoja-cab">
+    <h2 id="tituloReporte">Reportar un pozo</h2>
+    <button type="button" data-cerrar>Cerrar</button>
+  </div>
+  <form class="hoja-cuerpo" id="formulario" novalidate>
+    <fieldset>
+      <legend>Foto del pozo</legend>
+      <img id="previa" alt="Foto elegida" hidden>
+      <div class="fotos">
+        <input type="file" id="fotoCamara" accept="image/*" capture="environment">
+        <label class="boton" for="fotoCamara">Sacar foto</label>
+        <input type="file" id="fotoGaleria" accept="image/*">
+        <label class="boton" for="fotoGaleria">Elegir de la galería</label>
+      </div>
+      <p class="ayuda">Que no se vean caras ni patentes.</p>
+    </fieldset>
+
+    <fieldset>
+      <legend>¿Dónde está?</legend>
+      <div class="selector" id="cajaSelector">
+        <div id="mapaSelector"></div>
+        <div class="mira" id="mira"></div>
+      </div>
+      <button type="button" class="boton" id="usarGps">Usar mi ubicación</button>
+      <p class="ayuda" id="estadoUbicacion" aria-live="polite"></p>
+      <p class="cerca" id="avisoCerca" hidden>Ya hay un pozo cargado a pocos metros. Si es el mismo, no hace falta reportarlo de nuevo.</p>
+    </fieldset>
+
+    <fieldset>
+      <legend>Tamaño</legend>
+      <div class="tamanos" id="opcionesTamano"></div>
+    </fieldset>
+
+    <div>
+      <label class="etiqueta" for="calle">Calle y altura, o esquina</label>
+      <input type="text" id="calle" maxlength="80" autocomplete="off" placeholder="Ej.: esquina de dos calles">
+    </div>
+    <div>
+      <label class="etiqueta" for="comentario">Comentario (opcional)</label>
+      <textarea id="comentario" maxlength="300" placeholder="Ej.: se llena de agua cuando llueve"></textarea>
+    </div>
+
+    <p class="error" id="errorForm" role="alert" hidden></p>
+    <button type="submit" class="principal" id="enviar">Enviar reporte</button>
+  </form>
+</dialog>
+
+<dialog id="dlgDetalle" aria-labelledby="detCalle">
+  <div class="hoja-cab">
+    <h2 id="detCalle"></h2>
+    <button type="button" data-cerrar>Cerrar</button>
+  </div>
+  <img id="detFoto" alt="">
+  <div class="hoja-cuerpo">
+    <div class="ficha"><span id="detIcono"></span><span id="detEstado"></span></div>
+    <p id="detComentario"></p>
+    <div class="acciones">
+      <a class="boton" id="detLlegar" target="_blank" rel="noopener">Cómo llegar</a>
+      <button type="button" class="boton" id="detCompartir">Compartir</button>
+      <button type="button" class="boton" id="detArreglado"></button>
+      <button type="button" class="boton peligro" id="detBorrar">Borrar</button>
+    </div>
+  </div>
+</dialog>
+
+<p class="globo" id="globo" role="status" hidden></p>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+/* =================== CONFIGURACIÓN =================== */
+// Pegá entre las comillas la dirección de Google que termina en /exec.
+// Mientras esté vacía, la página funciona en modo prueba.
+const URL_SERVIDOR = "";
+
+const CENTRO = [-37.013, -62.418];          // centro del mapa al abrir
+const ZOOM = 15;
+const ZONA = { latMin: -37.6, latMax: -36.4, lngMin: -63.2, lngMax: -61.8 };
+/* ===================================================== */
+
+const TAMANOS = {
+  chico:   { nombre: "Chico",   detalle: "Se siente al pasar",   color: "#ffce1f", radio: 5,  orden: 2 },
+  mediano: { nombre: "Mediano", detalle: "Hay que esquivarlo",   color: "#ff7a1a", radio: 8,  orden: 1 },
+  grande:  { nombre: "Grande",  detalle: "Puede romper el auto", color: "#e0362c", radio: 11, orden: 0 }
+};
+const PRUEBA = !URL_SERVIDOR;
+const $ = id => document.getElementById(id);
+
+let pozos = [];
+let filtro = "pendiente";
+let mapa = null, capa = null, selector = null;
+let punto = null;            // ubicación elegida en el formulario
+let puntoManual = false;     // true si se marcó moviendo el mapa
+let falloCarga = false;
+let pedidoGps = 0;
+let foto = "";               // foto comprimida
+let idEnvio = "";            // evita duplicados si se reintenta un envío
+let abierto = null;          // pozo que se está viendo
+
+/* ---------- Guardado ---------- */
+function leer(clave) {
+  try { return JSON.parse(localStorage.getItem(clave)) || []; } catch { return []; }
+}
+function escribir(clave, valor) {
+  try { localStorage.setItem(clave, JSON.stringify(valor)); return true; } catch { return false; }
+}
+const LLAVE = "pozos-guamini";
+
+async function pedir(opciones) {
+  const control = new AbortController();
+  const reloj = setTimeout(() => control.abort(), 60000);
+  try {
+    const respuesta = await fetch(URL_SERVIDOR, { ...opciones, signal: control.signal });
+    const datos = await respuesta.json();
+    if (!datos.ok) { const e = new Error(datos.error); e.delServidor = true; throw e; }
+    return datos;
+  } finally { clearTimeout(reloj); }
+}
+const enviarAlServidor = cuerpo => pedir({
+  method: "POST",
+  headers: { "Content-Type": "text/plain;charset=utf-8" },
+  body: JSON.stringify(cuerpo)
+});
+
+const datos = PRUEBA ? {
+  async listar() { return leer(LLAVE); },
+  async reportar(p) {
+    const todos = leer(LLAVE);
+    todos.push({ ...p, fecha: new Date().toISOString(), estado: "pendiente" });
+    if (!escribir(LLAVE, todos)) {
+      const e = new Error("El modo prueba se quedó sin espacio. Borrá algún pozo o conectá la hoja de Google.");
+      e.delServidor = true; throw e;
+    }
+    return { visible: true };
+  }
+} : {
+  async listar() { return (await pedir({ method: "GET" })).pozos; },
+  async reportar(p) { return enviarAlServidor({ accion: "reportar", ...p }); }
+};
+
+/* ---------- Dibujo ---------- */
+function icono(p, lado = 40) {
+  const arreglado = p.estado === "arreglado";
+  const t = TAMANOS[p.tamano] || TAMANOS.mediano;
+  const adentro = arreglado
+    ? '<path d="M12 20.5l5.5 5.5L29 15" fill="none" stroke="#fff" stroke-width="4.5"/>'
+    : `<ellipse cx="20" cy="21" rx="${t.radio}" ry="${t.radio * 0.65}" fill="#262b31"/>`;
+  return `<svg width="${lado}" height="${lado}" viewBox="0 0 40 40" aria-hidden="true">` +
+    `<path d="M20 2L38 20L20 38L2 20Z" fill="${arreglado ? "#1f7a52" : t.color}" stroke="#262b31" stroke-width="2.5" stroke-linejoin="round"/>` +
+    adentro + "</svg>";
+}
+
+function urlsFoto(p, ancho) {
+  if (p.foto) return [p.foto];
+  if (!/^[\w-]{10,}$/.test(p.fotoId || "")) return [];
+  return [
+    `https://drive.google.com/thumbnail?id=${p.fotoId}&sz=w${ancho}`,
+    `https://lh3.googleusercontent.com/d/${p.fotoId}=w${ancho}`
+  ];
+}
+function ponerFoto(img, p, ancho) {
+  const urls = urlsFoto(p, ancho);
+  let i = 0;
+  img.referrerPolicy = "no-referrer";
+  img.onerror = () => { if (++i < urls.length) img.src = urls[i]; };
+  if (urls.length) img.src = urls[0]; else img.removeAttribute("src");
+}
+
+const fecha = iso => {
+  const d = new Date(iso);
+  return isNaN(d) ? "" : d.toLocaleDateString("es-AR", { day: "numeric", month: "long", year: "numeric" });
+};
+
+function visibles() {
+  return pozos
+    .filter(p => filtro === "todos" || p.estado === filtro)
+    .sort((a, b) =>
+      (a.estado === "arreglado") - (b.estado === "arreglado") ||
+      TAMANOS[a.tamano].orden - TAMANOS[b.tamano].orden ||
+      String(b.fecha).localeCompare(String(a.fecha)));
+}
+
+function dibujar() {
+  const pendientes = pozos.filter(p => p.estado !== "arreglado").length;
+  $("cantidad").textContent = falloCarga && !pozos.length ? "–" : pendientes;
+  $("cantidadTexto").textContent = "sin arreglar";
+
+  if (capa) {
+    capa.clearLayers();
+    visibles().forEach(p => {
+      L.marker([p.lat, p.lng], {
+        icon: L.divIcon({ className: "marca", html: icono(p), iconSize: [40, 40], iconAnchor: [20, 38] }),
+        title: p.calle, alt: "Pozo en " + p.calle
+      }).on("click", () => abrirDetalle(p.id)).addTo(capa);
+    });
+  }
+
+  const lista = $("lista");
+  lista.textContent = "";
+  const mostrar = visibles();
+  if (!mostrar.length) {
+    const vacio = document.createElement("p");
+    vacio.className = "vacio";
+    vacio.textContent = falloCarga && !pozos.length ? "No se pudieron cargar los reportes."
+      : !pozos.length
+      ? "Todavía no hay pozos cargados. Tocá «Reportar un pozo» y sacale una foto al primero."
+      : filtro === "arreglado" ? "Todavía no hay ninguno arreglado." : "No queda ningún pozo sin arreglar.";
+    lista.append(vacio);
+  }
+  mostrar.forEach(p => {
+    const boton = document.createElement("button");
+    boton.type = "button"; boton.className = "item";
+    const img = document.createElement("img");
+    img.alt = ""; img.loading = "lazy"; ponerFoto(img, p, 200);
+    const texto = document.createElement("span");
+    const calle = document.createElement("b"); calle.textContent = p.calle;
+    const nota = document.createElement("small");
+    nota.textContent = (p.estado === "arreglado" ? "Arreglado" : TAMANOS[p.tamano].nombre) + ", reportado el " + fecha(p.fecha);
+    texto.append(calle, nota);
+    const marca = document.createElement("span"); marca.innerHTML = icono(p, 34);
+    boton.append(img, texto, marca);
+    boton.onclick = () => abrirDetalle(p.id);
+    lista.append(boton);
+  });
+}
+
+function mostrarAviso(texto, conReintento) {
+  $("aviso").hidden = !texto;
+  $("avisoTexto").textContent = texto || "";
+  $("reintentar").hidden = !conReintento;
+}
+let relojGlobo;
+function globo(texto) {
+  const g = $("globo");
+  const destino = document.querySelector("dialog[open]") || document.body;
+  destino.append(g);
+  g.textContent = texto; g.hidden = false;
+  clearTimeout(relojGlobo);
+  relojGlobo = setTimeout(() => (g.hidden = true), 5000);
+}
+
+async function cargar() {
+  if (!PRUEBA) mostrarAviso("Cargando los reportes…");
+  try {
+    const crudos = await datos.listar();
+    pozos = crudos
+      .map(p => ({ ...p, lat: Number(p.lat), lng: Number(p.lng), calle: String(p.calle || "Sin nombre"), tamano: TAMANOS[p.tamano] ? p.tamano : "mediano" }))
+      .filter(p => Number.isFinite(p.lat) && Number.isFinite(p.lng));
+    falloCarga = false;
+    mostrarAviso(PRUEBA ? "Modo prueba: lo que cargues se guarda solo en este dispositivo." : "");
+    dibujar();
+    abrirDesdeEnlace();
+  } catch {
+    falloCarga = true;
+    mostrarAviso("No se pudieron cargar los reportes. Revisá la conexión.", true);
+    dibujar();
+  }
+}
+
+/* ---------- Detalle ---------- */
+function abrirDetalle(id) {
+  const p = pozos.find(x => x.id === id);
+  if (!p) return;
+  abierto = p;
+  $("detCalle").textContent = p.calle;
+  ponerFoto($("detFoto"), p, 1200);
+  $("detFoto").alt = "Foto del pozo en " + p.calle;
+  $("detIcono").innerHTML = icono(p, 36);
+  $("detEstado").textContent = (p.estado === "arreglado" ? "Arreglado" : "Pozo " + TAMANOS[p.tamano].nombre.toLowerCase()) + ", reportado el " + fecha(p.fecha);
+  $("detComentario").textContent = p.comentario || "";
+  $("detComentario").hidden = !p.comentario;
+  $("detLlegar").href = `https://www.google.com/maps/dir/?api=1&destination=${p.lat},${p.lng}`;
+  $("detCompartir").hidden = PRUEBA;
+  $("detBorrar").hidden = !PRUEBA;
+  $("detBorrar").textContent = "Borrar";
+  const b = $("detArreglado");
+  const avisado = !PRUEBA && leer("pozos-avisados").includes(p.id);
+  b.hidden = !PRUEBA && p.estado === "arreglado";
+  b.disabled = avisado;
+  b.textContent = PRUEBA
+    ? (p.estado === "arreglado" ? "Marcar sin arreglar" : "Marcar como arreglado")
+    : (avisado ? "Aviso enviado" : "Ya lo arreglaron");
+  delete b.dataset.confirmar;
+  delete $("detBorrar").dataset.confirmar;
+  if (!$("dlgDetalle").open) $("dlgDetalle").showModal();
+  $("dlgDetalle").scrollTop = 0;
+}
+function abrirDesdeEnlace() {
+  const m = location.hash.match(/^#p=([\w-]+)$/);
+  if (m) abrirDetalle(m[1]);
+}
+
+$("detArreglado").onclick = async () => {
+  const p = abierto, b = $("detArreglado");
+  if (PRUEBA) {
+    const todos = leer(LLAVE);
+    const x = todos.find(t => t.id === p.id);
+    if (x) x.estado = x.estado === "arreglado" ? "pendiente" : "arreglado";
+    escribir(LLAVE, todos);
+    $("dlgDetalle").close();
+    await cargar();
+    return;
+  }
+  if (!b.dataset.confirmar) { b.dataset.confirmar = "1"; b.textContent = "Confirmar que está arreglado"; return; }
+  b.disabled = true;
+  try {
+    await enviarAlServidor({ accion: "arreglado", id: p.id });
+    escribir("pozos-avisados", [...leer("pozos-avisados"), p.id]);
+    b.textContent = "Aviso enviado";
+    globo("Gracias. Se va a revisar antes de marcarlo como arreglado.");
+  } catch {
+    b.disabled = false; delete b.dataset.confirmar; b.textContent = "Ya lo arreglaron";
+    globo("No se pudo enviar el aviso. Probá de nuevo.");
+  }
+};
+$("detBorrar").onclick = async () => {
+  const b = $("detBorrar");
+  if (!b.dataset.confirmar) { b.dataset.confirmar = "1"; b.textContent = "Confirmar borrado"; return; }
+  escribir(LLAVE, leer(LLAVE).filter(t => t.id !== abierto.id));
+  $("dlgDetalle").close();
+  await cargar();
+};
+$("detCompartir").onclick = async () => {
+  const url = location.href.split("#")[0] + "#p=" + abierto.id;
+  try {
+    if (navigator.share) await navigator.share({ title: "Pozos de Guaminí", text: "Pozo en " + abierto.calle, url });
+    else { await navigator.clipboard.writeText(url); globo("Enlace copiado"); }
+  } catch { /* el usuario canceló */ }
+};
+
+/* ---------- Formulario ---------- */
+const enZona = (lat, lng) => lat >= ZONA.latMin && lat <= ZONA.latMax && lng >= ZONA.lngMin && lng <= ZONA.lngMax;
+function metros(a, b) {
+  const rad = g => g * Math.PI / 180;
+  const x = rad(b.lng - a.lng) * Math.cos(rad((a.lat + b.lat) / 2));
+  return Math.hypot(x, rad(b.lat - a.lat)) * 6371000;
+}
+function fijarPunto(lat, lng, mensaje) {
+  punto = { lat, lng };
+  $("estadoUbicacion").textContent = mensaje || "Ubicación marcada.";
+  $("avisoCerca").hidden = !pozos.some(p => p.estado !== "arreglado" && metros(p, punto) < 12);
+}
+
+function buscarUbicacion() {
+  const estado = $("estadoUbicacion");
+  const pedido = ++pedidoGps;
+  const manual = mapa ? " Mové el mapa hasta que la marca quede sobre el pozo." : "";
+  if (!navigator.geolocation) { estado.textContent = "Este dispositivo no informa la ubicación." + manual; return; }
+  estado.textContent = "Buscando tu ubicación…" + manual;
+  navigator.geolocation.getCurrentPosition(pos => {
+    if (pedido !== pedidoGps) return;
+    const { latitude: lat, longitude: lng, accuracy } = pos.coords;
+    if (!enZona(lat, lng)) { estado.textContent = "Estás fuera de la zona de Guaminí." + manual; return; }
+    if (selector) selector.setView([lat, lng], 18, { animate: false });
+    fijarPunto(lat, lng, `Ubicación tomada, con un margen de ${Math.round(accuracy)} m.` + (mapa ? " Si la marca no está sobre el pozo, mové el mapa." : ""));
+  }, error => {
+    if (pedido !== pedidoGps) return;
+    estado.textContent = (error.code === 1 ? "No hay permiso para usar la ubicación." : "No se pudo obtener la ubicación.") + manual;
+  }, { enableHighAccuracy: true, timeout: 12000, maximumAge: 10000 });
+}
+$("usarGps").onclick = buscarUbicacion;
+
+function prepararSelector() {
+  if (!window.L) { $("cajaSelector").hidden = true; return; }
+  const centro = mapa.getCenter();
+  if (!selector) {
+    selector = L.map("mapaSelector", { touchZoom: "center", scrollWheelZoom: "center", doubleClickZoom: "center" })
+      .setView(centro, 17);
+    capaCalles(selector);
+    const elegir = () => {
+      pedidoGps++;             // lo que se marca a mano le gana al GPS
+      puntoManual = true;
+      const c = selector.getCenter();
+      fijarPunto(c.lat, c.lng);
+    };
+    selector.on("dragend", elegir);
+    selector.on("click", e => { selector.setView(e.latlng, selector.getZoom(), { animate: false }); elegir(); });
+    $("mapaSelector").addEventListener("keyup", e => { if (e.key.startsWith("Arrow")) elegir(); });
+  } else {
+    selector.setView(centro, 17, { animate: false });
+  }
+  selector.invalidateSize();
+}
+
+$("abrirReporte").onclick = () => {
+  if (!idEnvio) idEnvio = nuevoId();
+  $("errorForm").hidden = true;
+  $("dlgReporte").showModal();
+  prepararSelector();
+  if (puntoManual && punto && selector) {
+    selector.setView([punto.lat, punto.lng], 18, { animate: false });
+  } else {                     // el GPS se consulta de nuevo: la persona puede haberse movido
+    punto = null;
+    $("avisoCerca").hidden = true;
+    buscarUbicacion();
+  }
+};
+
+const nuevoId = () => crypto.randomUUID ? crypto.randomUUID()
+  : Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 12);
+
+function comprimir(archivo) {
+  return new Promise((listo, falla) => {
+    const url = URL.createObjectURL(archivo);
+    const img = new Image();
+    img.onload = () => {
+      const max = PRUEBA ? 900 : 1280;
+      const escala = Math.min(1, max / Math.max(img.width, img.height));
+      const lienzo = document.createElement("canvas");
+      lienzo.width = Math.round(img.width * escala);
+      lienzo.height = Math.round(img.height * escala);
+      lienzo.getContext("2d").drawImage(img, 0, 0, lienzo.width, lienzo.height);
+      URL.revokeObjectURL(url);
+      listo(lienzo.toDataURL("image/jpeg", 0.72));
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); falla(new Error("foto")); };
+    img.src = url;
+  });
+}
+function errorForm(texto) {
+  const e = $("errorForm");
+  e.textContent = texto; e.hidden = false;
+  e.scrollIntoView({ block: "nearest" });
+}
+["fotoCamara", "fotoGaleria"].forEach(id => $(id).onchange = async e => {
+  const archivo = e.target.files[0];
+  e.target.value = "";
+  if (!archivo) return;
+  try {
+    foto = await comprimir(archivo);
+    $("previa").src = foto; $("previa").hidden = false;
+    $("errorForm").hidden = true;
+  } catch { errorForm("No se pudo leer esa foto. Probá con otra."); }
+});
+
+$("formulario").onsubmit = async evento => {
+  evento.preventDefault();
+  const tamano = document.querySelector('input[name="tamano"]:checked');
+  const calle = $("calle").value.trim();
+  if (!foto) return errorForm("Falta la foto del pozo.");
+  if (!punto) return errorForm("Falta la ubicación: tocá «Usar mi ubicación» o mové el mapa hasta el pozo.");
+  if (!enZona(punto.lat, punto.lng)) return errorForm("Ese punto está fuera de la zona de Guaminí.");
+  if (!tamano) return errorForm("Elegí el tamaño del pozo.");
+  if (!calle) return errorForm("Escribí la calle o la esquina.");
+
+  const boton = $("enviar");
+  boton.disabled = true; boton.textContent = "Enviando…";
+  $("errorForm").hidden = true;
+  try {
+    const r = await datos.reportar({
+      id: idEnvio, foto, lat: punto.lat, lng: punto.lng,
+      tamano: tamano.value, calle, comentario: $("comentario").value.trim()
+    });
+    $("formulario").reset();
+    foto = ""; punto = null; puntoManual = false; idEnvio = "";
+    $("previa").hidden = true; $("avisoCerca").hidden = true;
+    $("dlgReporte").close();
+    filtro = "pendiente"; marcarBotones("filtros", "filtro", filtro);
+    await cargar();
+    globo(r.visible ? "Reporte publicado. ¡Gracias!" : "Reporte enviado. Va a aparecer en el mapa cuando se revise.");
+  } catch (e) {
+    errorForm(e.delServidor && e.message ? e.message : "No se pudo enviar. Revisá la señal y tocá «Enviar reporte» otra vez.");
+  } finally {
+    boton.disabled = false; boton.textContent = "Enviar reporte";
+  }
+};
+
+/* ---------- Arranque ---------- */
+function capaCalles(destino) {
+  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    maxZoom: 19,
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>'
+  }).addTo(destino);
+}
+function marcarBotones(grupo, dato, valor) {
+  $(grupo).querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset[dato] === valor)));
+}
+
+$("opcionesTamano").innerHTML = Object.entries(TAMANOS).map(([clave, t]) =>
+  `<label><input type="radio" name="tamano" value="${clave}"><span class="caja">${icono({ tamano: clave }, 34)}<b>${t.nombre}</b><small>${t.detalle}</small></span></label>`
+).join("");
+$("mira").innerHTML = icono({ tamano: "mediano" }, 40);
+
+$("vistas").onclick = e => {
+  const v = e.target.dataset.vista;
+  if (!v) return;
+  document.body.dataset.vista = v; marcarBotones("vistas", "vista", v);
+};
+$("filtros").onclick = e => {
+  const f = e.target.dataset.filtro;
+  if (!f) return;
+  filtro = f; marcarBotones("filtros", "filtro", f); dibujar();
+};
+document.querySelectorAll("[data-cerrar]").forEach(b => b.onclick = () => b.closest("dialog").close());
+$("dlgDetalle").addEventListener("close", () => {
+  if (location.hash.startsWith("#p=")) history.replaceState(null, "", location.pathname + location.search);
+});
+$("reintentar").onclick = cargar;
+window.addEventListener("hashchange", abrirDesdeEnlace);
+
+if (window.L) {
+  mapa = L.map("mapa").setView(CENTRO, ZOOM);
+  capaCalles(mapa);
+  capa = L.layerGroup().addTo(mapa);
+} else {
+  document.body.dataset.vista = "lista"; marcarBotones("vistas", "vista", "lista");
+}
+cargar();
+</script>
+</body>
+</html>
